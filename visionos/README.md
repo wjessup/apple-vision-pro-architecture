@@ -52,7 +52,12 @@ headsets). The *Group Activities* capability (`com.apple.developer.group-session
    fit in free memory (roughly 3× its file size plus 200 MB) isn't loaded; the page says so.
    *Connection → Diagnostics* lists each session's step log and any crash reports visionOS
    delivers; they're sent to the server's `data/_diagnostics/<headset name>/` folder whenever the
-   headset connects.
+   headset connects (read them at `http://<pc-ip>:8787/diagnostics`), and each log has a Share
+   button for AirDrop. While a level loads, the log gets a line every 2 s with CPU and memory; a
+   main thread that stops answering for 2 s or more is logged as `⚠ main thread not responding`;
+   a crash writes `CRASH:` with the Swift error message and the crashed thread's stack. The next
+   launch's notice quotes that last crash or freeze line, or says none was recorded (stopped from
+   Xcode, force quit, or ended by visionOS for memory).
 3. **Tools panel** — a single row of icons floats a little below eye level: *Bring window here*,
    *Measure*, *Void*, and a trash icon that deletes the selected measurement or void. Placement,
    scan mesh and the other settings live in the window. A thin white bar sits under the panel;

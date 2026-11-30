@@ -96,6 +96,17 @@ def test_diagnostics(client, tmp_path):
     assert [p["id"] for p in client.get("/api/projects").json()["projects"]] == ["demo"]
 
 
+def test_diagnostics_page(client):
+    assert "No headset has sent logs yet" in client.get("/diagnostics").text
+    client.post("/api/diagnostics?device=AVP&filename=session-1.log", content=b"line <b>")
+    page = client.get("/diagnostics").text
+    assert '<h2>avp</h2>' in page and 'href="/diagnostics/avp/session-1.log"' in page
+    r = client.get("/diagnostics/avp/session-1.log")
+    assert r.content == b"line <b>" and r.headers["content-type"].startswith("text/plain")
+    for url in ("/diagnostics/avp/missing.log", "/diagnostics/avp/..%2F..%2Fx", "/diagnostics/..%2Fdemo/manifest.json"):
+        assert client.get(url).status_code == 404, url
+
+
 def test_diagnostics_rejected(client, tmp_path):
     for filename in ("../x", ".hidden", "", "a b", "x" * 129):
         r = client.post("/api/diagnostics", params={"device": "avp", "filename": filename}, content=b"x")

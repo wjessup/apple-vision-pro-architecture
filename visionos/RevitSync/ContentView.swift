@@ -472,6 +472,7 @@ struct LogView: View {
                 .padding()
         }
         .navigationTitle(file.lastPathComponent)
+        .toolbar { ShareLink(item: file) }
         .task { text = (try? String(contentsOf: file, encoding: .utf8)) ?? "Couldn't read this file." }
     }
 }

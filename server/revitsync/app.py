@@ -1,14 +1,16 @@
+import html
 import json
 import os
 import re
 import tempfile
 from contextlib import asynccontextmanager
+from datetime import datetime
 from pathlib import Path
 
 from fastapi import FastAPI, HTTPException, Request, WebSocket, WebSocketDisconnect
 from fastapi.concurrency import run_in_threadpool
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, HTMLResponse
 from starlette.datastructures import UploadFile
 
 from . import discovery
@@ -17,6 +19,7 @@ from .store import ASSET_RE, Store, StoreError
 MEDIA_TYPES = {"usdz": "model/vnd.usdz+zip", "usda": "text/plain"}
 DIAGNOSTICS_MAX_BYTES = 10 * 1024 * 1024
 DIAGNOSTICS_FILENAME_RE = re.compile(r"^[A-Za-z0-9._-]{1,128}$")
+DEVICE_RE = re.compile(r"^[a-z0-9-]{1,64}$")
 
 
 def slugify(value: str) -> str:
@@ -148,6 +151,36 @@ def create_app(data_dir: str = "./data", port: int | None = None, mdns: bool = F
         await run_in_threadpool(write_atomic, path, data)
         print(f"diagnostics from {slug}: {path.resolve()}", flush=True)
         return {"saved": f"_diagnostics/{slug}/{filename}"}
+
+    @app.get("/diagnostics", response_class=HTMLResponse)
+    def diagnostics_page():
+        """Every headset's uploaded logs and reports, newest first, for reading from any browser on the LAN."""
+        root = store.root / "_diagnostics"
+        devices = sorted(d for d in root.iterdir() if d.is_dir() and DEVICE_RE.match(d.name)) if root.is_dir() else []
+        sections = []
+        for device in devices:
+            files = sorted(
+                (f for f in device.iterdir() if f.is_file() and DIAGNOSTICS_FILENAME_RE.fullmatch(f.name)),
+                key=lambda f: f.stat().st_mtime,
+                reverse=True,
+            )
+            rows = "".join(
+                f'<li><a href="/diagnostics/{device.name}/{html.escape(f.name)}">{html.escape(f.name)}</a>'
+                f" · {datetime.fromtimestamp(f.stat().st_mtime):%Y-%m-%d %H:%M} · {f.stat().st_size // 1024 + 1} KB</li>"
+                for f in files
+            )
+            sections.append(f"<h2>{device.name}</h2><ul>{rows}</ul>")
+        body = "".join(sections) or "<p>No headset has sent logs yet. They upload each time a headset connects.</p>"
+        return f"<!doctype html><meta charset=utf-8><title>RevitSync logs</title><h1>Headset logs</h1>{body}"
+
+    @app.get("/diagnostics/{device}/{filename}")
+    def diagnostics_file(device: str, filename: str):
+        if not DEVICE_RE.match(device) or not DIAGNOSTICS_FILENAME_RE.fullmatch(filename) or filename.startswith("."):
+            raise HTTPException(404, "not found")
+        path = store.root / "_diagnostics" / device / filename
+        if not path.is_file():
+            raise HTTPException(404, "not found")
+        return FileResponse(path, media_type="text/plain; charset=utf-8")
 
     @app.websocket("/api/ws")
     async def ws(websocket: WebSocket):

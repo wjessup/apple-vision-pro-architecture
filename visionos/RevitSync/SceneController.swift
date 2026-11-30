@@ -233,11 +233,8 @@ final class SceneController {
 
     init(legacyProject: String?) {
         Self.adoptLegacySite(keeping: legacyProject)
-        placement = Placement.load() ?? .tabletop
-        if placement.anchorID != nil || placement.scanFromModel != nil {
-            placementStatus = .searching(since: Date())
-            placementNotice = Self.searchingNotice
-        }
+        let saved = Placement.load() ?? .tabletop
+        placement = saved
         housePin = Self.post(height: 1.2, arrow: true)
         handle = ModelEntity(
             mesh: .generateSphere(radius: 0.035),
@@ -284,6 +281,10 @@ final class SceneController {
             return ball
         }
 
+        if saved.anchorID != nil || saved.scanFromModel != nil {
+            placementStatus = .searching(since: Date())
+            placementNotice = Self.searchingNotice
+        }
         root.name = "root"
         root.isEnabled = !isSearching
         anchorMarkers.name = "anchorMarkers"

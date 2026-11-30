@@ -29,13 +29,11 @@ enum Diagnostics {
         lock.lock()
         try? handle?.close()
         let stamp = sessionFormatter.string(from: Date())
-        var url = root.appending(path: "session-\(stamp).log")
-        var suffix = 2
-        while fileManager.fileExists(atPath: url.path) {
-            url = root.appending(path: "session-\(stamp)-\(suffix).log")
-            suffix += 1
-        }
-        fileManager.createFile(atPath: url.path, contents: nil)
+        let sameSecond = ((try? fileManager.contentsOfDirectory(atPath: root.path)) ?? [])
+            .filter { $0.hasPrefix("session-\(stamp)") }
+            .map { launchOrder($0).1 }
+        let url = root.appending(path: sameSecond.max().map { "session-\(stamp)-\($0 + 1).log" } ?? "session-\(stamp).log")
+        _ = fileManager.createFile(atPath: url.path, contents: nil)
         sessionURL = url
         handle = try? FileHandle(forWritingTo: url)
         _ = try? handle?.seekToEnd()
@@ -219,12 +217,19 @@ enum Diagnostics {
     private static func pruneSessions() {
         let names = ((try? FileManager.default.contentsOfDirectory(atPath: root.path)) ?? [])
             .filter { $0.hasPrefix("session-") && $0.hasSuffix(".log") }
-            .sorted { $0.dropLast(4).compare($1.dropLast(4), options: .numeric) == .orderedDescending }
+            .sorted { launchOrder($0) > launchOrder($1) }
         let removed = Set(names.dropFirst(10))
         guard !removed.isEmpty else { return }
         for name in removed { try? FileManager.default.removeItem(at: root.appending(path: name)) }
         let kept = readSent().filter { !removed.contains($0) }
         try? Data(kept.map { $0 + "\n" }.joined().utf8).write(to: sentURL, options: .atomic)
+    }
+
+    /// `session-<stamp>[-<n>].log` → (stamp, n), where a name without a counter is launch 1 of that second.
+    private static func launchOrder(_ name: String) -> (String, Int) {
+        let base = name.dropFirst("session-".count).dropLast(".log".count)
+        guard let z = base.firstIndex(of: "Z") else { return (String(base), 1) }
+        return (String(base[...z]), Int(base[base.index(after: z)...].dropFirst()) ?? 1)
     }
 
     /// Call with `lock` held.

@@ -133,14 +133,17 @@ def create_app(data_dir: str = "./data", port: int | None = None, mdns: bool = F
         slug = slugify(device)
         if not slug:
             raise HTTPException(400, "invalid device")
-        if not DIAGNOSTICS_FILENAME_RE.match(filename) or filename.startswith("."):
+        if not DIAGNOSTICS_FILENAME_RE.fullmatch(filename) or filename.startswith("."):
             raise HTTPException(400, "invalid filename")
         length = request.headers.get("content-length")
         if length is not None and length.isdigit() and int(length) > DIAGNOSTICS_MAX_BYTES:
             raise HTTPException(413, "file too large")
-        data = await request.body()
-        if len(data) > DIAGNOSTICS_MAX_BYTES:
-            raise HTTPException(413, "file too large")
+        data = bytearray()
+        async for chunk in request.stream():
+            data += chunk
+            if len(data) > DIAGNOSTICS_MAX_BYTES:
+                raise HTTPException(413, "file too large")
+        data = bytes(data)
         path = store.root / "_diagnostics" / slug / filename
         await run_in_threadpool(write_atomic, path, data)
         print(f"diagnostics from {slug}: {path.resolve()}", flush=True)

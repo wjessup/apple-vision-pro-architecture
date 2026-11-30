@@ -136,7 +136,8 @@ struct PlacementControls: View {
         // Until the saved placement is found, only starting over is allowed.
         let searching = scene.isSearching
         Picker("Mode", selection: $model.placementMode) {
-            ForEach(PlacementMode.allCases) { mode in
+            // A project loaded without corner finding has no corners to place by.
+            ForEach(PlacementMode.allCases.filter { $0 != .corners || scene.options.findCorners }) { mode in
                 Text(mode.label).tag(mode)
             }
         }

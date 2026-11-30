@@ -32,9 +32,27 @@ headsets). The *Group Activities* capability (`com.apple.developer.group-session
    first connection triggers the Local Network permission prompt — allow it. The app allows plain
    HTTP (`NSAllowsArbitraryLoads` in `project.yml`) because the server lives on your own local
    network and is reached by IP address, which App Transport Security would otherwise block.
-2. **Project** — tap a project to open it in the room (the mixed immersive space). It downloads
-   and loads every level, then listens for `scene.updated`. The window stays open; *Hide model*
-   in its Placement section closes the model.
+2. **Project** — while connected, every project on the server downloads to the headset on its
+   own (and again whenever Revit pushes a new revision), one at a time; its row shows a progress
+   ring and the percentage, or *Download failed* with *Retry*. Downloading only saves files, it
+   never opens the model. Tap a project to open its page: set the *Loading* options first, then
+   press *Open* to load it into the room (the mixed immersive space).
+   - *Find house corners* traces every level's floor plan to find the four corners (Corners
+     placement, the "corners more than a foot from the house" check). Off: none of that runs, the
+     Corners mode is hidden and saved corner locks are ignored for this model.
+   - *Prepare tap shapes at load* builds every mesh's tap shape right after loading so Measure
+     and void picking start instantly. Off: they're built when you first turn one of those tools
+     on, and in Basic mode the model moves only by its blue handle.
+   Options are saved per project and apply when the model is opened; changing them while it's
+   open shows *Reopen*. Once open, the same page shows the revision, placement and scan settings;
+   *Hide model* / *Show model* close and reopen the room view.
+   Each named 3D view pushed from Revit is its own project ("File — View").
+   If the app quit while opening a model, the next launch says which level and step it was on
+   and with how much free memory, and doesn't reopen that model by itself. A level that wouldn't
+   fit in free memory (roughly 3× its file size plus 200 MB) isn't loaded; the page says so.
+   *Connection → Diagnostics* lists each session's step log and any crash reports visionOS
+   delivers; they're sent to the server's `data/_diagnostics/<headset name>/` folder whenever the
+   headset connects.
 3. **Tools panel** — a single row of icons floats a little below eye level: *Bring window here*,
    *Measure*, *Void*, and a trash icon that deletes the selected measurement or void. Placement,
    scan mesh and the other settings live in the window. A thin white bar sits under the panel;
@@ -111,7 +129,7 @@ headsets). The *Group Activities* capability (`com.apple.developer.group-session
    that came from Revit are not drawn and can only be removed in Revit.
 6. **Other headsets** — Vision Pros running the app near each other share their room scans and
    the house position directly over peer-to-peer Wi-Fi: Wi-Fi must be on, but no router or
-   server is needed. The *Other headsets* section of the Projects tab, below *Real world*, shows:
+   server is needed. The *Other headsets* section of the Projects tab, below the project list, shows:
    - *Share with nearby headsets* — turns finding and talking to other headsets on or off.
    - This headset's name, as the others see it over your head.
    - How this headset is lined up with the others: *Started this site* (the others line up with
@@ -192,7 +210,8 @@ headsets). The *Group Activities* capability (`com.apple.developer.group-session
 | `RevitSync/PeerLink.swift` | Bonjour `_revitsync-peer._tcp` over peer-to-peer Wi-Fi, one framed TCP connection per nearby headset |
 | `RevitSync/SiteSharing.swift` | Sites, catch-up and live sync, lining up with other headsets, the *Other headsets* status and name tags |
 | `RevitSync/SharedAnchor.swift` | SharePlay session for *Line up exactly with SharePlay* (shared world anchors) |
-| `RevitSync/AppModel.swift` | Connection, project selection, revision diffing, auto/deferred reload |
+| `RevitSync/AppModel.swift` | Connection, background downloads with progress, opening a project, revision diffing, auto/deferred reload, memory check, log upload |
+| `RevitSync/Diagnostics.swift` | Session step logs, the unfinished-step marker behind the "closed unexpectedly" notice, MetricKit crash reports (`Application Support/logs`) |
 | `RevitSync/SceneController.swift` | RealityKit root entity, per-partition children, placement + world anchor, corner balls, tool state, measurement and void marks, selection, the tools panel's grab bar |
 | `RevitSync/Footprint.swift` | Plan-outline corner detection, the two-corner alignment solve, and `Void` volumes (plain Swift) |
 | `RevitSync/ScanMesh.swift` | Scene-reconstruction mesh as invisible occluders plus the wireframe, cut around the model's voids; freezes chunks the headset drops into grid cells placed by the nearest scan pin |
@@ -202,10 +221,10 @@ headsets). The *Group Activities* capability (`com.apple.developer.group-session
 | `RevitSync/ToolsPanel.swift` | Floating icon-row tools panel (Bring window here, Measure, Void, Delete), the window's placement controls, measurement labels |
 | `RevitSync/Measurements.swift` | Measurement model, feet-and-inches formatting, per-project storage |
 | `RevitSync/Voids.swift` | Void marks drawn on the headset, per-project storage (plain Swift) |
-| `RevitSync/ContentView.swift` | The control window |
+| `RevitSync/ContentView.swift` | The control window: project list, project page (loading options, Open), Connection and Diagnostics |
 
 Models are loaded with `Entity(contentsOf:)` off the main actor; files live under
 `Application Support/models/<project>/<sha256>.<ext>` (excluded from backup) next to that
 project's `manifest.json`, so a level that did not change is never downloaded twice. The manifest
-is written only after all its levels have loaded, and saving it deletes the files of superseded
-revisions.
+is written once all its levels are downloaded (before they're opened), and saving it deletes the
+files of superseded revisions.

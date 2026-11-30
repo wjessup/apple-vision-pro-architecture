@@ -152,8 +152,10 @@ final class SceneController {
     private(set) var project: String?
     /// The options the open project was loaded with.
     private(set) var options = LoadOptions()
-    /// Partitions whose tap shapes are being built in the background.
-    private(set) var buildingTapShapes = 0
+    /// Partitions of the loaded model whose tap shapes are being built in the background.
+    var buildingTapShapes: Int { shapeBuilds.count }
+    /// The build running for each partition; a dropped build leaves at once, before its task ends.
+    private var shapeBuilds: [String: UUID] = [:]
     private var creatingScanAnchor = false
     private var scanAnchorAddFailed = false
     private var scanEpoch = 0
@@ -337,6 +339,7 @@ final class SceneController {
         guard self.project != project || self.options != options else { return }
         self.project = project
         self.options = options
+        tool = .none
         clear()
         measurements = .load(project: project)
         voidMarks = .load(project: project)
@@ -356,7 +359,7 @@ final class SceneController {
         let entity = try await Entity(contentsOf: fileURL)
         entity.name = partitionID
         partitions[partitionID]?.entity.removeFromParent()
-        meshShapes[partitionID] = nil
+        dropShapes(partitionID)
         model.addChild(entity)
         onStep("finding voids and stairs")
         let voids = extractVoids(from: entity)
@@ -376,7 +379,7 @@ final class SceneController {
     func remove(partitionID: String) {
         partitions[partitionID]?.entity.removeFromParent()
         partitions[partitionID] = nil
-        meshShapes[partitionID] = nil
+        dropShapes(partitionID)
         refreshStairs()
         refreshCollision()
         refreshCorners()
@@ -386,7 +389,9 @@ final class SceneController {
     func clear() {
         partitions.values.forEach { $0.entity.removeFromParent() }
         partitions.removeAll()
+        meshShapes.values.forEach { $0.cancel() }
         meshShapes.removeAll()
+        shapeBuilds.removeAll()
         refreshStairs()
         refreshCollision()
         refreshCorners()
@@ -552,6 +557,11 @@ final class SceneController {
         Task { await refreshCollisionAsync() }
     }
 
+    private func dropShapes(_ partitionID: String) {
+        meshShapes.removeValue(forKey: partitionID)?.cancel()
+        shapeBuilds[partitionID] = nil
+    }
+
     // Each partition mesh gets an exact collider (cached per partition load) rather than one
     // whole-model box: a real-size model's box encloses the user, and a gaze ray starting inside a
     // collider hits it at distance zero, stealing input from the tools panel and windows in front.
@@ -565,12 +575,13 @@ final class SceneController {
         handle.isEnabled = !inputLocked && !toolActive && mode != .corners
         if options.prepareTapShapes || toolActive {
             for (id, partition) in partitions where meshShapes[id] == nil {
-                buildingTapShapes += 1
+                let build = UUID()
+                shapeBuilds[id] = build
                 Diagnostics.log("Building tap shapes for \(id)")
                 meshShapes[id] = Task {
                     let shapes = await Self.staticShapes(for: partition.entity)
-                    buildingTapShapes -= 1
-                    Diagnostics.log("Built \(shapes.count) tap shapes for \(id)")
+                    if shapeBuilds[id] == build { shapeBuilds[id] = nil }
+                    Diagnostics.log(Task.isCancelled ? "Stopped building tap shapes for \(id)" : "Built \(shapes.count) tap shapes for \(id)")
                     return shapes
                 }
             }
@@ -823,6 +834,8 @@ final class SceneController {
     private static func staticShapes(for root: Entity) async -> [(entity: Entity, shape: ShapeResource)] {
         var shapes: [(entity: Entity, shape: ShapeResource)] = []
         for entity in meshEntities(in: root) {
+            // Dropped with its partition (reopen, new revision, clear): stop at the next mesh.
+            if Task.isCancelled { return [] }
             guard let mesh = entity.components[ModelComponent.self]?.mesh,
                   let shape = try? await ShapeResource.generateStaticMesh(from: mesh) else { continue }
             shapes.append((entity, shape))

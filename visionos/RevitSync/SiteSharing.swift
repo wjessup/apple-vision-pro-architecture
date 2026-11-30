@@ -118,8 +118,8 @@ final class SiteSharing: PeerLinkDelegate {
 
         scanMesh.nextCellRevision = { [weak self] in
             guard let self else { return 0 }
-            defer { identity.nextRevision += 1 }
-            return identity.nextRevision
+            defer { self.identity.nextRevision += 1 }
+            return self.identity.nextRevision
         }
         scanMesh.onCellsWritten = { [weak self] written in self?.cellsWritten(written) }
         scanMesh.onSiteMatch = { [weak self] result, correction, mode in self?.siteMatched(result, correction: correction, mode: mode) }

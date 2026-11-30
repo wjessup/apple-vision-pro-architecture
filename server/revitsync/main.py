@@ -23,6 +23,7 @@ def main() -> None:
     ips = lan_ipv4s() if args.host in ("0.0.0.0", "::") else [args.host]
     for ip in ips or ["127.0.0.1"]:
         print(f"RevitSync listening: http://{ip}:{args.port}", flush=True)
+        print(f"Headset logs: http://{ip}:{args.port}/diagnostics", flush=True)
     uvicorn.run(app, host=args.host, port=args.port)
 
 

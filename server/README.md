@@ -19,7 +19,8 @@ revitsync --port 8787 --data ./data --no-mdns
 It prints `http://<lan-ip>:8787` at startup — type that on the headset if Bonjour discovery
 doesn't find the server. Data lives in `./data` (override with `--data` or `REVITSYNC_DATA`).
 Session logs and crash reports uploaded by the headsets land in `<data>/_diagnostics/<device>/`;
-the server prints the full path of each one as it arrives.
+the server prints the full path of each one as it arrives. To read them from another computer on the
+network, open `http://<pc-ip>:8787/diagnostics` in a browser.
 
 **Windows Firewall:** allow inbound TCP 8787 (and UDP 5353 for Bonjour), e.g. from an admin shell:
 

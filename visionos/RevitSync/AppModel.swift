@@ -65,7 +65,9 @@ extension InterruptedStep {
     var message: String {
         let free = freeMemory.map { " · \(ProjectRow.megabytes(Int64($0))) free" } ?? ""
         let why = cause.map { " Last record: \($0)" }
-            ?? " No crash or freeze was recorded, so it was ended from outside: stopped from Xcode, force quit, or closed by visionOS, usually for using too much memory."
+            ?? (underDebugger == true
+                ? " No crash or freeze was recorded. It was running from Xcode, which stops a crashing app in Xcode (it looks frozen) before it can log anything: the reason is in Xcode's debug console."
+                : " No crash or freeze was recorded, so it was ended from outside: stopped from Xcode, force quit, or closed by visionOS, usually for using too much memory.")
         return "Revit Sync closed unexpectedly while \(step) (\(projectName))\(free).\(why)"
     }
 }

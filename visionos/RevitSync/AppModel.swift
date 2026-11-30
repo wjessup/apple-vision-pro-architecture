@@ -64,7 +64,9 @@ struct ProjectRow: Identifiable {
 extension InterruptedStep {
     var message: String {
         let free = freeMemory.map { " · \(ProjectRow.megabytes(Int64($0))) free" } ?? ""
-        return "Revit Sync closed unexpectedly while \(step) (\(projectName))\(free)."
+        let why = cause.map { " Last record: \($0)" }
+            ?? " No crash or freeze was recorded, so it was ended from outside: stopped from Xcode, force quit, or closed by visionOS, usually for using too much memory."
+        return "Revit Sync closed unexpectedly while \(step) (\(projectName))\(free).\(why)"
     }
 }
 
@@ -435,6 +437,7 @@ final class AppModel {
                     throw SyncError(message: "Not enough free memory to load \(partition.name) (file \(ProjectRow.megabytes(Int64(partition.bytes))), \(ProjectRow.megabytes(Int64(free))) free). Try turning off the loading options or exporting a smaller view.")
                 }
             }
+            Diagnostics.log("\(partition.name): \(ProjectRow.megabytes(Int64(partition.bytes))) .\(file.pathExtension) file")
             defer { Diagnostics.end() }
             try await scene.replace(partitionID: partition.id, sha256: partition.sha256, fileURL: file) { step in
                 phase = .loading("\(partition.name): \(step)")

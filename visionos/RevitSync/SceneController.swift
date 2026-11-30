@@ -357,6 +357,14 @@ final class SceneController {
     func replace(partitionID: String, sha256: String, fileURL: URL, onStep: (String) -> Void) async throws {
         onStep("reading file")
         let entity = try await Entity(contentsOf: fileURL)
+        var entities = 0, meshes = 0
+        var stack = [entity]
+        while let current = stack.popLast() {
+            entities += 1
+            if current.components.has(ModelComponent.self) { meshes += 1 }
+            stack.append(contentsOf: current.children)
+        }
+        Diagnostics.log("Read \(partitionID): \(entities) entities, \(meshes) meshes")
         entity.name = partitionID
         partitions[partitionID]?.entity.removeFromParent()
         dropShapes(partitionID)

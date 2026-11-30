@@ -34,7 +34,7 @@ enum Diagnostics {
         lock.lock()
         try? handle?.close()
         let previous = sessionNames().max { launchOrder($0) < launchOrder($1) }
-        let cause = previous.flatMap { lastCause(inLog: root.appending(path: $0)) }
+        let cause = previous.flatMap { lastCause(inLog: root.appending(path: $0), since: interrupted?.startedAt) }
         let stamp = sessionFormatter.string(from: Date())
         let sameSecond = ((try? fileManager.contentsOfDirectory(atPath: root.path)) ?? [])
             .filter { $0.hasPrefix("session-\(stamp)") }
@@ -196,11 +196,18 @@ enum Diagnostics {
 
     /// The last crash or freeze line in a session log, without its timestamp; a crash line gets the
     /// Swift error message printed just before it ("Fatal error: Index out of range") appended.
-    private static func lastCause(inLog url: URL) -> String? {
+    /// With `start`, lines logged before it are ignored, so a stall that came and went earlier in the
+    /// session isn't blamed for the step that died. The signal handler's `CRASH:` line has no timestamp
+    /// and always counts.
+    private static func lastCause(inLog url: URL, since start: Date?) -> String? {
         guard let text = try? String(contentsOf: url, encoding: .utf8) else { return nil }
         let lines = text.split(separator: "\n")
         for index in lines.indices.reversed() {
             let line = lines[index]
+            if let start, let stamp = line.split(separator: " ", maxSplits: 1).first,
+               let logged = timestampFormatter.date(from: String(stamp)), logged < start {
+                break
+            }
             guard let range = line.range(of: "CRASH: ") ?? line.range(of: "main thread not responding") else { continue }
             let cause = String(line[range.lowerBound...])
             let fatal = lines[..<index].suffix(5).last { $0.contains("Fatal error") }

@@ -80,6 +80,38 @@ def test_assets(client):
     assert client.get("/api/projects/demo/assets/manifest.json").status_code in (400, 404)
 
 
+def test_diagnostics(client, tmp_path):
+    url = "/api/diagnostics?device=Ken's Vision Pro&filename=session-1.log"
+    r = client.post(url, content=b"first\x00bytes")
+    assert r.status_code == 200
+    assert r.json() == {"saved": "_diagnostics/ken-s-vision-pro/session-1.log"}
+    path = tmp_path / "_diagnostics" / "ken-s-vision-pro" / "session-1.log"
+    assert path.read_bytes() == b"first\x00bytes"
+
+    assert client.post(url, content=b"second").status_code == 200
+    assert path.read_bytes() == b"second"
+    assert list(path.parent.iterdir()) == [path]
+
+    upload(client, {"a": b"x"}, ["a"])
+    assert [p["id"] for p in client.get("/api/projects").json()["projects"]] == ["demo"]
+
+
+def test_diagnostics_rejected(client, tmp_path):
+    for filename in ("../x", ".hidden", "", "a b", "x" * 129):
+        r = client.post("/api/diagnostics", params={"device": "avp", "filename": filename}, content=b"x")
+        assert r.status_code == 400, filename
+    r = client.post("/api/diagnostics", params={"device": "--!", "filename": "a.log"}, content=b"x")
+    assert r.status_code == 400
+    r = client.post(
+        "/api/diagnostics", params={"device": "avp", "filename": "a.log"}, content=b"x" * (10 * 1024 * 1024 + 1)
+    )
+    assert r.status_code == 413
+    chunked = iter([b"x" * (5 * 1024 * 1024)] * 3)
+    r = client.post("/api/diagnostics", params={"device": "avp", "filename": "a.log"}, content=chunked)
+    assert r.status_code == 413
+    assert not (tmp_path / "_diagnostics").exists()
+
+
 def test_websocket(client):
     with client.websocket_connect("/api/ws") as ws:
         assert ws.receive_json() == {"event": "hello", "revisions": {}}

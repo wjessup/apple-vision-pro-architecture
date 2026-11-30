@@ -41,6 +41,7 @@ visionOS app (consumer). Everything is plain HTTP + JSON on the local network.
 | `GET` | `/api/projects/{id}/assets/{sha256}.{ext}` | asset bytes, `Cache-Control: immutable` |
 | `HEAD` | `/api/projects/{id}/assets/{sha256}.{ext}` | `200` if the server already has that blob |
 | `POST` | `/api/projects/{id}/revisions` | multipart upload (below) → `{"revision","changed","removed","unchanged"}` |
+| `POST` | `/api/diagnostics?device={name}&filename={name}` | raw file bytes (below) → `{"saved": "_diagnostics/{device}/{filename}"}` |
 | `WS` | `/api/ws` | server → client events (below) |
 
 ### Manifest
@@ -79,6 +80,15 @@ Response: `{"revision": 43, "changed": ["level-30245"], "removed": [], "unchange
 
 `changed` = partitions whose sha differs from the previous revision (or are new);
 `removed` = partition ids present before and absent now.
+
+### Diagnostics (`POST /api/diagnostics`)
+
+The Vision Pro app uploads session logs and crash reports so they can be read on the
+server machine. The request body is the raw file (any content type, at most 10 MB, else
+`413`). `device` is slugified (lowercase, runs of other characters → `-`, trimmed, max 64;
+empty → `400`); `filename` must match `^[A-Za-z0-9._-]{1,128}$` and not start with `.`
+(else `400`). The file is written atomically to `<data>/_diagnostics/{device}/{filename}`,
+replacing any file of the same name, so re-sending a growing session log is safe.
 
 ## WebSocket (`/api/ws`)
 

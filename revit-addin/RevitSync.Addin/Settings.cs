@@ -31,11 +31,24 @@ namespace RevitSync
             File.WriteAllText(Path, JsonSerializer.Serialize(this, new JsonSerializerOptions { WriteIndented = true }));
         }
 
-        public string ResolveProjectId(Document doc) =>
-            Slugify(string.IsNullOrWhiteSpace(ProjectId) ? ModelTitle(doc) : ProjectId);
+        /// <summary>Each named 3D view is its own headset project; Revit's default <c>{3D}</c> and per-user <c>{3D - user}</c> views keep the file's project.</summary>
+        public string ResolveProjectId(Document doc, View3D view)
+        {
+            var baseId = string.IsNullOrWhiteSpace(ProjectId) ? ModelTitle(doc) : ProjectId;
+            return Slugify(IsNamedView(view) ? baseId + "-" + view.Name : baseId);
+        }
 
-        public string ResolveProjectName(Document doc) =>
-            string.IsNullOrWhiteSpace(ProjectName) ? ModelTitle(doc) : ProjectName;
+        public string ResolveProjectName(Document doc, View3D view)
+        {
+            var baseName = string.IsNullOrWhiteSpace(ProjectName) ? ModelTitle(doc) : ProjectName;
+            return IsNamedView(view) ? baseName + " — " + view.Name : baseName;
+        }
+
+        public static bool IsNamedView(View3D view)
+        {
+            var name = view.Name.Trim();
+            return !(name.StartsWith("{") && name.EndsWith("}"));
+        }
 
         public static string ModelTitle(Document doc)
         {
@@ -83,15 +96,15 @@ namespace RevitSync
             MaximizeBox = false;
             MinimizeBox = false;
             StartPosition = WinForms.FormStartPosition.CenterParent;
-            ClientSize = new Drawing.Size(460, 230);
+            ClientSize = new Drawing.Size(460, 250);
             Font = new Drawing.Font("Segoe UI", 9f);
 
             var server = AddRow("Server URL", settings.ServerUrl, 15);
-            var id = AddRow("Project id", settings.ProjectId, 60, doc == null ? "" : "blank = " + Settings.Slugify(Settings.ModelTitle(doc)));
-            var name = AddRow("Project name", settings.ProjectName, 120, doc == null ? "" : "blank = " + Settings.ModelTitle(doc));
+            var id = AddRow("Project id", settings.ProjectId, 60, (doc == null ? "" : "blank = " + Settings.Slugify(Settings.ModelTitle(doc)) + "; ") + "named 3D views add \"-view-name\"");
+            var name = AddRow("Project name", settings.ProjectName, 130, (doc == null ? "" : "blank = " + Settings.ModelTitle(doc) + "; ") + "named 3D views add \" — View name\"");
 
-            var ok = new WinForms.Button { Text = "Save", DialogResult = WinForms.DialogResult.OK, Location = new Drawing.Point(280, 185), Size = new Drawing.Size(80, 28) };
-            var cancel = new WinForms.Button { Text = "Cancel", DialogResult = WinForms.DialogResult.Cancel, Location = new Drawing.Point(368, 185), Size = new Drawing.Size(80, 28) };
+            var ok = new WinForms.Button { Text = "Save", DialogResult = WinForms.DialogResult.OK, Location = new Drawing.Point(280, 210), Size = new Drawing.Size(80, 28) };
+            var cancel = new WinForms.Button { Text = "Cancel", DialogResult = WinForms.DialogResult.Cancel, Location = new Drawing.Point(368, 210), Size = new Drawing.Size(80, 28) };
             ok.Click += (_, __) =>
             {
                 settings.ServerUrl = server.Text.Trim().TrimEnd('/');
@@ -111,7 +124,7 @@ namespace RevitSync
             Controls.Add(box);
             if (hint.Length > 0)
             {
-                Controls.Add(new WinForms.Label { Text = hint, Location = new Drawing.Point(110, y + 24), AutoSize = true, ForeColor = Drawing.SystemColors.GrayText });
+                Controls.Add(new WinForms.Label { Text = hint, Location = new Drawing.Point(110, y + 24), AutoSize = true, MaximumSize = new Drawing.Size(338, 0), ForeColor = Drawing.SystemColors.GrayText });
             }
             return box;
         }

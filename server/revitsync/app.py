@@ -1,5 +1,9 @@
 import json
+import os
+import re
+import tempfile
 from contextlib import asynccontextmanager
+from pathlib import Path
 
 from fastapi import FastAPI, HTTPException, Request, WebSocket, WebSocketDisconnect
 from fastapi.concurrency import run_in_threadpool
@@ -11,6 +15,24 @@ from . import discovery
 from .store import ASSET_RE, Store, StoreError
 
 MEDIA_TYPES = {"usdz": "model/vnd.usdz+zip", "usda": "text/plain"}
+DIAGNOSTICS_MAX_BYTES = 10 * 1024 * 1024
+DIAGNOSTICS_FILENAME_RE = re.compile(r"^[A-Za-z0-9._-]{1,128}$")
+
+
+def slugify(value: str) -> str:
+    return re.sub(r"[^a-z0-9]+", "-", value.lower()).strip("-")[:64]
+
+
+def write_atomic(path: Path, data: bytes) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=".tmp-")
+    try:
+        with os.fdopen(fd, "wb") as f:
+            f.write(data)
+        os.replace(tmp, path)
+    except BaseException:
+        os.unlink(tmp)
+        raise
 
 
 class Hub:
@@ -105,6 +127,24 @@ def create_app(data_dir: str = "./data", port: int | None = None, mdns: bool = F
             {"event": "scene.updated", "project": project, "revision": revision, "changed": changed, "removed": removed}
         )
         return {"revision": revision, "changed": changed, "removed": removed, "unchanged": unchanged}
+
+    @app.post("/api/diagnostics")
+    async def diagnostics(request: Request, device: str = "", filename: str = ""):
+        slug = slugify(device)
+        if not slug:
+            raise HTTPException(400, "invalid device")
+        if not DIAGNOSTICS_FILENAME_RE.match(filename) or filename.startswith("."):
+            raise HTTPException(400, "invalid filename")
+        length = request.headers.get("content-length")
+        if length is not None and length.isdigit() and int(length) > DIAGNOSTICS_MAX_BYTES:
+            raise HTTPException(413, "file too large")
+        data = await request.body()
+        if len(data) > DIAGNOSTICS_MAX_BYTES:
+            raise HTTPException(413, "file too large")
+        path = store.root / "_diagnostics" / slug / filename
+        await run_in_threadpool(write_atomic, path, data)
+        print(f"diagnostics from {slug}: {path.resolve()}", flush=True)
+        return {"saved": f"_diagnostics/{slug}/{filename}"}
 
     @app.websocket("/api/ws")
     async def ws(websocket: WebSocket):

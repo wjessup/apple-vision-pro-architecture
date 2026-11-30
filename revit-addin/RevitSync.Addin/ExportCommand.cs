@@ -22,8 +22,8 @@ namespace RevitSync
             }
 
             var settings = Settings.Load();
-            var projectId = settings.ResolveProjectId(doc);
-            var projectName = settings.ResolveProjectName(doc);
+            var projectId = settings.ResolveProjectId(doc, view);
+            var projectName = settings.ResolveProjectName(doc, view);
             var outputDir = Path.Combine(Path.GetTempPath(), "RevitSync", projectId);
             if (Directory.Exists(outputDir)) Directory.Delete(outputDir, true);
 
@@ -80,7 +80,8 @@ namespace RevitSync
                 MainContent =
                     $"{partitions.Count} levels exported in {exportSeconds:0.0}s, uploaded in {total - exportSeconds:0.0}s.\n" +
                     $"Changed: {Describe(result.Changed)}\nUnchanged: {result.Unchanged.Length}\nRemoved: {Describe(result.Removed)}\n\n" +
-                    $"Project: {projectName} ({projectId})",
+                    $"Project: {projectName} ({projectId})\n" +
+                    $"View: {view.Name}{(Settings.IsNamedView(view) ? "" : " (default)")}",
                 CommonButtons = TaskDialogCommonButtons.Close,
             };
             summary.Show();

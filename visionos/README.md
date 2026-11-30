@@ -61,7 +61,9 @@ headsets). The *Group Activities* capability (`com.apple.developer.group-session
    previous session's lines from the failed step on, so the newest log alone tells the story.
    When the app runs from Xcode, the debugger stops a crash in Xcode before the app can log it:
    the app looks frozen and the reason is in Xcode's debug console. The log's launch line says when
-   the debugger is attached.
+   the debugger is attached. The log also records the app going to the background and back:
+   visionOS refuses GPU work from a background app (Xcode shows `Insufficient Permission (to submit
+   GPU work from background)`), and loading a model needs the GPU.
 3. **Tools panel** — a single row of icons floats a little below eye level: *Bring window here*,
    *Measure*, *Void*, and a trash icon that deletes the selected measurement or void. Placement,
    scan mesh and the other settings live in the window. A thin white bar sits under the panel;

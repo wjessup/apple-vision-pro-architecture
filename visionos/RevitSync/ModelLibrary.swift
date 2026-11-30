@@ -1,7 +1,8 @@
 import Foundation
 
 /// Synced projects kept on the device. A project's `manifest.json` is written only after every
-/// asset it references has been downloaded and loaded, so a saved manifest always opens offline.
+/// asset it references has been downloaded (not necessarily opened), so a saved manifest always
+/// opens offline. Saving deletes the project's files that the manifest no longer lists.
 enum ModelLibrary {
     static let root: URL = {
         var url = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]

@@ -94,6 +94,27 @@ enum Selection: Equatable {
     case void(UUID)
 }
 
+/// Per-project choices of the optional work done while a model loads. Read when the project is
+/// opened; changing them takes effect on the next open.
+struct LoadOptions: Codable, Equatable {
+    /// Trace every level's floor plan to find the house's four corners (Corners placement, house check).
+    var findCorners = true
+    /// Build every mesh's tap shape right after loading, so Measure and void picking start instantly.
+    var prepareTapShapes = true
+
+    private static func key(_ project: String) -> String { "loadOptions.\(project)" }
+
+    static func load(project: String) -> LoadOptions {
+        guard let data = UserDefaults.standard.data(forKey: key(project)),
+              let options = try? JSONDecoder().decode(LoadOptions.self, from: data) else { return LoadOptions() }
+        return options
+    }
+
+    func save(project: String) {
+        UserDefaults.standard.set(try? JSONEncoder().encode(self), forKey: Self.key(project))
+    }
+}
+
 @MainActor
 @Observable
 final class SceneController {
@@ -129,6 +150,10 @@ final class SceneController {
     private var inputLocked = false
     private var pinTask: Task<Void, Never>?
     private(set) var project: String?
+    /// The options the open project was loaded with.
+    private(set) var options = LoadOptions()
+    /// Partitions whose tap shapes are being built in the background.
+    private(set) var buildingTapShapes = 0
     private var creatingScanAnchor = false
     private var scanAnchorAddFailed = false
     private var scanEpoch = 0
@@ -307,9 +332,10 @@ final class SceneController {
 
     // MARK: Partitions
 
-    func activate(project: String) {
-        guard self.project != project else { return }
+    func activate(project: String, options: LoadOptions) {
+        guard self.project != project || self.options != options else { return }
         self.project = project
+        self.options = options
         clear()
         measurements = .load(project: project)
         voidMarks = .load(project: project)
@@ -323,15 +349,23 @@ final class SceneController {
         applyPlacement()
     }
 
-    func replace(partitionID: String, sha256: String, fileURL: URL) async throws {
+    /// `onStep` is told each stage before it starts, so a crash log shows which one was running.
+    func replace(partitionID: String, sha256: String, fileURL: URL, onStep: (String) -> Void) async throws {
+        onStep("reading file")
         let entity = try await Entity(contentsOf: fileURL)
         entity.name = partitionID
         partitions[partitionID]?.entity.removeFromParent()
         meshShapes[partitionID] = nil
         model.addChild(entity)
+        onStep("finding voids and stairs")
         let voids = extractVoids(from: entity)
         let stairs = extractStairs(from: entity)
-        partitions[partitionID] = (sha256, entity, outline(of: entity), voids, stairs)
+        var outline: [SIMD3<Float>] = []
+        if options.findCorners {
+            onStep("tracing floor plan")
+            outline = self.outline(of: entity)
+        }
+        partitions[partitionID] = (sha256, entity, outline, voids, stairs)
         refreshStairs()
         refreshCorners()
         refreshCollision()
@@ -492,6 +526,12 @@ final class SceneController {
     }
 
     private func refreshCorners() {
+        guard options.findCorners else {
+            corners = nil
+            footprintMismatch = false
+            refreshCornerBalls()
+            return
+        }
         corners = Footprint.corners(of: partitions.values.flatMap(\.outline))
         if let corners {
             zip(cornerBalls, corners).forEach { $0.position = $1 }
@@ -516,13 +556,23 @@ final class SceneController {
     // collider hits it at distance zero, stealing input from the tools panel and windows in front.
     // Each mesh also gets its own input target so a tap reports that mesh, not `root`.
     // Shapes are generated as soon as a partition loads, not when a tool first needs them, so
-    // turning the ruler on is instant instead of waiting on the whole model.
+    // turning the ruler on is instant instead of waiting on the whole model. A project loaded
+    // without `prepareTapShapes` builds them only once a tool is on; the handle still moves it.
     private var meshCollidersWanted: Bool { toolActive || (mode == .basic && !inputLocked) }
 
     private func refreshCollisionAsync() async {
         handle.isEnabled = !inputLocked && !toolActive && mode != .corners
-        for (id, partition) in partitions where meshShapes[id] == nil {
-            meshShapes[id] = Task { await Self.staticShapes(for: partition.entity) }
+        if options.prepareTapShapes || toolActive {
+            for (id, partition) in partitions where meshShapes[id] == nil {
+                buildingTapShapes += 1
+                Diagnostics.log("Building tap shapes for \(id)")
+                meshShapes[id] = Task {
+                    let shapes = await Self.staticShapes(for: partition.entity)
+                    buildingTapShapes -= 1
+                    Diagnostics.log("Built \(shapes.count) tap shapes for \(id)")
+                    return shapes
+                }
+            }
         }
         let tasks = meshShapes
         var ready: [[(entity: Entity, shape: ShapeResource)]] = []
@@ -867,7 +917,8 @@ final class SceneController {
 
     // MARK: Corners
 
-    var lockedCorners: [Int] { placement.lockedCorners ?? [] }
+    /// Locks are ignored for a project loaded without corner finding: it has no corners to unlock.
+    var lockedCorners: [Int] { options.findCorners ? placement.lockedCorners ?? [] : [] }
 
     /// A locked corner pins the model; only vertical moves and swinging a free corner around it are allowed.
     var cornerLocked: Bool { !lockedCorners.isEmpty }

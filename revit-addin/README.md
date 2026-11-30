@@ -43,6 +43,11 @@ Add-ins only load at Revit start, so after each rebuild restart Revit (or use th
 3. In Revit, open a 3D view and press **View in Apple Vision Pro**. A summary dialog reports
    export time, upload time and which levels changed.
 
+Each named 3D view becomes its own headset project, named "File — View" (id `file-view`), so
+pushing a *Site Massing* view no longer replaces the full model on the headset. Revit's default
+`{3D}` view (and per-user `{3D - name}` views) keep the file's own project. Measurements and voids
+drawn on the headset belong to a project, so each view has its own.
+
 ## What the export does
 
 - Uses `CustomExporter` on the active 3D view, so visibility/graphics overrides, section boxes and

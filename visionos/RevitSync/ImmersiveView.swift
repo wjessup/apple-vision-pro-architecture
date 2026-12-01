@@ -105,7 +105,7 @@ struct ImmersiveView: View {
                 let point = scene.root.convert(position: value.convert(value.location3D, from: .local, to: .scene), from: nil)
                 switch scene.tool {
                 case .measure: scene.addMeasurePoint(point)
-                case .voidSurface: scene.addVoid(fromElement: value.entity)
+                case .voidSurface: scene.addVoid(fromElement: value.entity, at: point)
                 case .voidPolygon: scene.addPolygonPoint(point)
                 case .none: break
                 }

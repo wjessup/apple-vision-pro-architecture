@@ -60,8 +60,12 @@ drawn on the headset belong to a project, so each view has its own.
 - Materials: one `UsdPreviewSurface` per Revit material with its shading colour, transparency and
   smoothness. No textures yet — add texture extraction in `UsdaExportContext.MaterialInfo.From`
   when geometry and scale are proven.
-- Within each element, faces sharing a material are merged into a single USD mesh, so a wall is one
-  prim, not one prim per face.
+- Each level's elements are combined into one USD mesh per material (`mesh_<material>_<n>`), split
+  into another mesh once one reaches 100,000 triangles; an element never spans two meshes of the
+  same material. visionOS ends an app whose scene holds too many separate meshes (it did at 5,585
+  for one level written one mesh per element), so a level is now tens of meshes, not thousands.
+  Each point's `primvars:st` u is the index of its element within the file, which the headset's
+  void tool reads to pick out one element.
 - Elements with *Vision Pro Void* = Yes are written as one invisible `void_e<id>_<n>` prim with no
   material (see `PROTOCOL.md`); the headset reads them as holes in its scan and never draws them.
 

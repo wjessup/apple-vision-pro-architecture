@@ -458,7 +458,7 @@ final class AppModel {
             defer { Diagnostics.end() }
             var progress = LoadProgress(level: partition.name, step: "", index: offset + 1, count: changed.count,
                                         bytesBefore: bytesBefore, bytesTotal: bytesTotal, levelStartedAt: Date())
-            try await scene.replace(partitionID: partition.id, sha256: partition.sha256, fileURL: file) { step in
+            try await scene.replace(partitionID: partition.id, name: partition.name, sha256: partition.sha256, fileURL: file) { step in
                 progress.step = step
                 phase = .loading(progress)
                 Diagnostics.begin("loading \(partition.name): \(step)", project: manifest.project, projectName: manifest.name)

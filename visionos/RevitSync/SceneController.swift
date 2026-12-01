@@ -159,7 +159,11 @@ final class SceneController {
     private var creatingScanAnchor = false
     private var scanAnchorAddFailed = false
     private var scanEpoch = 0
-    private var partitions: [String: (sha256: String, entity: Entity, outline: [SIMD3<Float>], voids: [Footprint.Void], stairs: [Stair])] = [:]
+    private var partitions: [String: (sha256: String, entity: Entity, outline: [SIMD3<Float>], voids: [Footprint.Void], stairs: [Stair], meshes: Int)] = [:]
+    /// Most separate meshes the model may hold. visionOS's RealityKit ends the app (abort in
+    /// SceneComplexityValidationSystem) once a scene is too complex; it did so at 5,585 meshes.
+    /// Provisional until the abort's reason text gives the real limit.
+    static let meshBudget = 4_000
     private(set) var stairs: [Stair] = []
     /// Model height (metres) of the floor put on the real floor; session-only, never saved.
     private(set) var floorElevation: Float = 0
@@ -354,17 +358,27 @@ final class SceneController {
     }
 
     /// `onStep` is told each stage before it starts, so a crash log shows which one was running.
-    func replace(partitionID: String, sha256: String, fileURL: URL, onStep: (String) -> Void) async throws {
+    /// Throws without showing the partition, and removes its previous version, when it would take the
+    /// model past `meshBudget`.
+    func replace(partitionID: String, name: String, sha256: String, fileURL: URL, onStep: (String) -> Void) async throws {
         onStep("reading file")
         let entity = try await Entity(contentsOf: fileURL)
         var entities = 0, meshes = 0
         var stack = [entity]
         while let current = stack.popLast() {
             entities += 1
+            // Voids are taken out of the tree below and never drawn.
+            if current.name.hasPrefix("void_") { continue }
             if current.components.has(ModelComponent.self) { meshes += 1 }
             stack.append(contentsOf: current.children)
         }
-        Diagnostics.log("Read \(partitionID): \(entities) entities, \(meshes) meshes")
+        let total = partitions.filter { $0.key != partitionID }.values.reduce(meshes) { $0 + $1.meshes }
+        Diagnostics.log("Read \(partitionID): \(entities) entities, \(meshes) meshes, model now \(total) meshes")
+        if total > Self.meshBudget {
+            remove(partitionID: partitionID)
+            Diagnostics.log("Not showing \(name): \(meshes) parts, model would have \(total), budget \(Self.meshBudget)")
+            throw SyncError(message: "\(name) has \(meshes.formatted()) separate parts, more than visionOS can show at once (\(Self.meshBudget.formatted()) for the whole model) — it would close the app. Push this view again from Revit with the updated add-in, which combines parts.")
+        }
         entity.name = partitionID
         partitions[partitionID]?.entity.removeFromParent()
         dropShapes(partitionID)
@@ -377,7 +391,7 @@ final class SceneController {
             onStep("tracing floor plan")
             outline = self.outline(of: entity)
         }
-        partitions[partitionID] = (sha256, entity, outline, voids, stairs)
+        partitions[partitionID] = (sha256, entity, outline, voids, stairs, meshes)
         refreshStairs()
         refreshCorners()
         refreshCollision()
@@ -539,6 +553,28 @@ final class SceneController {
         return points
     }
 
+    /// One entity's own mesh parts in model space, with their element indices (empty when the file has none).
+    private func elementMeshes(of entity: Entity) -> [Footprint.ElementMesh] {
+        guard let mesh = entity.components[ModelComponent.self]?.mesh else { return [] }
+        let toModel = entity.transformMatrix(relativeTo: model)
+        let contents = mesh.contents
+        var result: [Footprint.ElementMesh] = []
+        for instance in contents.instances {
+            guard let meshModel = contents.models[instance.model] else { continue }
+            let transform = toModel * instance.transform
+            for part in meshModel.parts {
+                guard let indices = part.triangleIndices?.elements else { continue }
+                let positions = part.positions.elements.map { p -> SIMD3<Float> in
+                    let q = transform * SIMD4(p, 1)
+                    return [q.x, q.y, q.z]
+                }
+                result.append(Footprint.ElementMesh(positions: positions, indices: indices,
+                                                    elements: part.textureCoordinates?.elements.map(\.x) ?? []))
+            }
+        }
+        return result
+    }
+
     private func refreshCorners() {
         guard options.findCorners else {
             corners = nil
@@ -646,12 +682,16 @@ final class SceneController {
         saveMeasurements()
     }
 
-    /// The element's whole plan outline becomes the void, the same shape `extractVoids` builds for an
-    /// element marked as a void in Revit: every mesh named `e<elementId>_<n>` shares the hit mesh's prefix.
-    func addVoid(fromElement entity: Entity) {
-        guard entity.name.hasPrefix("e"), let underscore = entity.name.lastIndex(of: "_") else { return }
-        let prefix = String(entity.name[...underscore])
-        let points = Self.meshEntities(in: model).filter { $0.name.hasPrefix(prefix) }.flatMap(modelPoints(of:))
+    /// The tapped element's whole plan outline becomes the void, the same shape `extractVoids` builds for an
+    /// element marked as a void in Revit. Meshes combine many elements, so the element is the one of the
+    /// triangle nearest the tap (`point`, in `root` space), and its points are gathered across its level.
+    func addVoid(fromElement entity: Entity, at point: SIMD3<Float>) {
+        var level = entity
+        while let parent = level.parent, parent !== model { level = parent }
+        guard level.parent === model,
+              let element = Footprint.element(nearest: model.convert(position: point, from: root), in: elementMeshes(of: entity))
+        else { return }
+        let points = Footprint.points(ofElement: element, in: Self.meshEntities(in: level).flatMap(elementMeshes(of:)))
         guard let top = points.map(\.y).max() else { return }
         let outline = Footprint.hull(points)
         guard outline.count >= 3 else { return }

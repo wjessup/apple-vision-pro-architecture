@@ -65,7 +65,9 @@ headsets). The *Group Activities* capability (`com.apple.developer.group-session
    visionOS refuses GPU work from a background app (Xcode shows `Insufficient Permission (to submit
    GPU work from background)`), and loading a model needs the GPU.
 3. **Tools panel** — a single row of icons floats a little below eye level: *Bring window here*,
-   *Measure*, *Void*, and a trash icon that deletes the selected measurement or void. Placement,
+   *Measure*, *Void*, and a trash icon that deletes the selected measurement or void. While a model
+   loads, the panel (and the project page in the window) shows the level being read, "3 of 12",
+   its step, the seconds spent on it, and a bar filled by file size. Placement,
    scan mesh and the other settings live in the window. A thin white bar sits under the panel;
    pinch and drag it to put the panel wherever you like. It then keeps that spot relative to you:
    with *Tools panel follows me* on, it glides back to that same spot when you turn or walk away

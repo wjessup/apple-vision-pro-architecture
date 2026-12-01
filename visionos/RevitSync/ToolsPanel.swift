@@ -10,6 +10,11 @@ struct ToolsPanel: View {
         let voidActive = scene.tool == .voidSurface || scene.tool == .voidPolygon
         VStack(spacing: 6) {
             tools(scene, voidActive: voidActive)
+            if case .loading(let progress) = model.phase {
+                LoadingStatus(progress: progress)
+                    .font(.callout)
+                    .frame(maxWidth: 360)
+            }
             if let notice = scene.placementNotice {
                 Label(notice, systemImage: scene.isSearching ? "location.magnifyingglass" : "checkmark.circle.fill")
                     .font(.callout)
@@ -79,6 +84,22 @@ struct ToolsPanel: View {
         }
         .buttonStyle(.borderless)
         .help(title)
+    }
+}
+
+/// The model load in progress: which level of how many, its step, seconds spent on it, and a bar by file size.
+struct LoadingStatus: View {
+    let progress: LoadProgress
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            TimelineView(.periodic(from: .now, by: 1)) { context in
+                let seconds = max(0, Int(context.date.timeIntervalSince(progress.levelStartedAt)))
+                Text("Loading \(progress.level) (\(progress.index) of \(progress.count)) · \(progress.step) · \(seconds) s")
+                    .monospacedDigit()
+            }
+            ProgressView(value: progress.fraction)
+        }
     }
 }
 

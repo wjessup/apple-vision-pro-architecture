@@ -349,11 +349,8 @@ struct ProjectPage: View {
     private var revisionSection: some View {
         @Bindable var model = model
         return Section("Revision") {
-            if let label = model.phase.label {
-                HStack {
-                    ProgressView()
-                    Text(label)
-                }
+            if case .loading(let progress) = model.phase {
+                LoadingStatus(progress: progress)
             } else if let revision = model.loadedRevision {
                 Label("Showing revision \(revision) · \(model.scene.partitionCount) parts", systemImage: "cube")
             }

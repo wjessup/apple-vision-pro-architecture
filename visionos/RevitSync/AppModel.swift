@@ -8,17 +8,28 @@ enum ConnectionState: Equatable {
     case failed(String)
 }
 
+/// Where a model load is, shown in the window and on the tools panel.
+struct LoadProgress: Equatable {
+    let level: String
+    /// The level's current stage, e.g. "tracing floor plan".
+    var step: String
+    /// 1-based, among the levels this load reads.
+    let index: Int
+    let count: Int
+    /// File bytes of the levels read before this one, and of all the levels this load reads.
+    let bytesBefore: Int64
+    let bytesTotal: Int64
+    let levelStartedAt: Date
+
+    /// 0...1 by file size, since one big level can take most of the time.
+    var fraction: Double {
+        bytesTotal > 0 ? Double(bytesBefore) / Double(bytesTotal) : Double(index - 1) / Double(max(count, 1))
+    }
+}
+
 enum SyncPhase: Equatable {
     case idle
-    /// The level and its current stage, e.g. "Level 3: tracing floor plan".
-    case loading(String)
-
-    var label: String? {
-        switch self {
-        case .idle: nil
-        case .loading(let what): "Loading \(what)…"
-        }
-    }
+    case loading(LoadProgress)
 }
 
 enum DownloadState: Equatable {
@@ -426,7 +437,11 @@ final class AppModel {
             scene.remove(partitionID: id)
         }
         Diagnostics.log("Loading \(manifest.name) revision \(manifest.revision)")
-        for partition in manifest.partitions where before[partition.id] != partition.sha256 {
+        let changed = manifest.partitions.filter { before[$0.id] != $0.sha256 }
+        let bytesTotal = changed.reduce(Int64(0)) { $0 + Int64($1.bytes) }
+        var bytesBefore: Int64 = 0
+        for (offset, partition) in changed.enumerated() {
+            defer { bytesBefore += Int64(partition.bytes) }
             let file = ModelLibrary.assetURL(project: manifest.project, partition: partition)
             guard FileManager.default.fileExists(atPath: file.path) else {
                 throw SyncError(message: "Connect to the server to download \(partition.name).")
@@ -441,8 +456,11 @@ final class AppModel {
             }
             Diagnostics.log("\(partition.name): \(ProjectRow.megabytes(Int64(partition.bytes))) .\(file.pathExtension) file")
             defer { Diagnostics.end() }
+            var progress = LoadProgress(level: partition.name, step: "", index: offset + 1, count: changed.count,
+                                        bytesBefore: bytesBefore, bytesTotal: bytesTotal, levelStartedAt: Date())
             try await scene.replace(partitionID: partition.id, sha256: partition.sha256, fileURL: file) { step in
-                phase = .loading("\(partition.name): \(step)")
+                progress.step = step
+                phase = .loading(progress)
                 Diagnostics.begin("loading \(partition.name): \(step)", project: manifest.project, projectName: manifest.name)
             }
         }

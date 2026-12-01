@@ -133,13 +133,19 @@ struct ContentView: View {
                                 Text(project.subtitle)
                                     .font(.caption)
                                     .foregroundStyle(project.download.isFailure ? AnyShapeStyle(.orange) : AnyShapeStyle(.secondary))
+                                if project.id == model.selectedProjectID {
+                                    Text(roomStatus)
+                                        .font(.caption)
+                                        .foregroundStyle(model.immersiveOpen ? AnyShapeStyle(.green) : AnyShapeStyle(.orange))
+                                }
                             }
                             Spacer()
                             if let fraction = project.downloadFraction {
                                 DownloadRing(fraction: fraction)
                             }
                             if project.id == model.selectedProjectID {
-                                Image(systemName: "checkmark")
+                                Image(systemName: model.immersiveOpen ? "eye" : "eye.slash")
+                                    .foregroundStyle(model.immersiveOpen ? AnyShapeStyle(.green) : AnyShapeStyle(.orange))
                             }
                             Image(systemName: "chevron.right")
                                 .font(.caption)
@@ -162,6 +168,12 @@ struct ContentView: View {
                 Text("Showing models saved on this device. Open the Connection tab to download new projects or updates.")
             }
         }
+    }
+
+    /// Whether the open project is loaded and whether the room view is showing it.
+    private var roomStatus: String {
+        let load = if case .loading = model.phase { "Loading" } else if model.loadedRevision != nil { "Loaded" } else { "Not loaded" }
+        return model.immersiveOpen ? "\(load) · showing in the room" : "\(load) · hidden"
     }
 
     private var otherHeadsetsSection: some View {
@@ -340,6 +352,18 @@ struct ProjectPage: View {
                         .buttonStyle(.borderedProminent)
                         .disabled(model.phase != .idle)
                 }
+            } else if !model.immersiveOpen {
+                // The launch reopen loads the last model without opening the room view.
+                Button {
+                    Task { await open() }
+                } label: {
+                    Label("Show in room", systemImage: "eye")
+                        .frame(maxWidth: .infinity)
+                }
+                .buttonStyle(.borderedProminent)
+                Text("This project is open but hidden: the room view is closed.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
             }
         } header: {
             Text("Loading")

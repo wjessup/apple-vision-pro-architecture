@@ -230,6 +230,10 @@ struct PlacementControls: View {
 
     private var placementCaption: String {
         let scene = model.scene
+        // The placement search runs only while the room view is open.
+        if !model.immersiveOpen {
+            return "The model is hidden because the room view is closed. Press Show in room under Loading, or Show model below, to show it and place it."
+        }
         if scene.isSearching {
             return "Finding where you placed the house. Look around that spot; the model appears once the headset recognises it. Place in front of me starts over instead."
         }

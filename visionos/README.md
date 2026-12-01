@@ -46,6 +46,10 @@ headsets). The *Group Activities* capability (`com.apple.developer.group-session
    Options are saved per project and apply when the model is opened; changing them while it's
    open shows *Reopen*. Once open, the same page shows the revision, placement and scan settings;
    *Hide model* / *Show model* close and reopen the room view.
+   At launch the app reloads the last opened model but doesn't open the room view, so that model
+   is loaded but hidden: its row reads *Loaded · hidden* (or *Showing in the room* once visible)
+   with an eye icon, and its page shows *Show in room* where *Open* would be. Placement controls
+   stay greyed out and say the model is hidden until the room view is open.
    Each named 3D view pushed from Revit is its own project ("File — View").
    If the app quit while opening a model, the next launch says which level and step it was on
    and with how much free memory, and doesn't reopen that model by itself. A level that wouldn't

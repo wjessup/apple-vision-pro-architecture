@@ -57,9 +57,17 @@ headsets). The *Group Activities* capability (`com.apple.developer.group-session
    main thread that stops answering for 2 s or more is logged as `⚠ main thread not responding`;
    a crash writes `CRASH:` with the Swift error message and the crashed thread's stack. The next
    launch's notice quotes that last crash or freeze line, or says none was recorded (stopped from
-   Xcode, force quit, or ended by visionOS for memory).
+   Xcode, force quit, or ended by visionOS for memory). That next launch's log also copies in the
+   previous session's lines from the failed step on, so the newest log alone tells the story.
+   When the app runs from Xcode, the debugger stops a crash in Xcode before the app can log it:
+   the app looks frozen and the reason is in Xcode's debug console. The log's launch line says when
+   the debugger is attached. The log also records the app going to the background and back:
+   visionOS refuses GPU work from a background app (Xcode shows `Insufficient Permission (to submit
+   GPU work from background)`), and loading a model needs the GPU.
 3. **Tools panel** — a single row of icons floats a little below eye level: *Bring window here*,
-   *Measure*, *Void*, and a trash icon that deletes the selected measurement or void. Placement,
+   *Measure*, *Void*, and a trash icon that deletes the selected measurement or void. While a model
+   loads, the panel (and the project page in the window) shows the level being read, "3 of 12",
+   its step, the seconds spent on it, and a bar filled by file size. Placement,
    scan mesh and the other settings live in the window. A thin white bar sits under the panel;
    pinch and drag it to put the panel wherever you like. It then keeps that spot relative to you:
    with *Tools panel follows me* on, it glides back to that same spot when you turn or walk away

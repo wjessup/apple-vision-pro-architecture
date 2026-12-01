@@ -18,6 +18,8 @@ struct InterruptedStep: Codable, Equatable {
     let freeMemory: UInt64?
     /// The session's crash error, or how long it had been frozen, read from its log at the next launch.
     var cause: String?
+    /// The session ran under the Xcode debugger, which stops a crashing app before it can log anything.
+    var underDebugger: Bool?
 }
 
 /// Session logs, the unfinished-step marker and saved OS crash reports, kept in Application Support/logs.
@@ -34,7 +36,7 @@ enum Diagnostics {
         lock.lock()
         try? handle?.close()
         let previous = sessionNames().max { launchOrder($0) < launchOrder($1) }
-        let cause = previous.flatMap { lastCause(inLog: root.appending(path: $0)) }
+        let previousRecord = previous.map { record(inLog: root.appending(path: $0), since: interrupted?.startedAt) }
         let stamp = sessionFormatter.string(from: Date())
         let sameSecond = ((try? fileManager.contentsOfDirectory(atPath: root.path)) ?? [])
             .filter { $0.hasPrefix("session-\(stamp)") }
@@ -49,13 +51,28 @@ enum Diagnostics {
         pruneSessions()
         lock.unlock()
 
-        log("Launch Revit Sync \(appVersion)")
-        if let interrupted {
+        log("Launch Revit Sync \(appVersion)\(debuggerAttached ? " · \(debuggerNote)" : "")")
+        if let interrupted, let previous {
             let memory = interrupted.freeMemory.map { ", \($0 / 1_048_576) MB free" } ?? ""
             log("Previous session ended during \(interrupted.step) (\(interrupted.projectName)), started \(timestampFormatter.string(from: interrupted.startedAt))\(memory)")
+            let excerpt = previousRecord?.excerpt ?? []
+            let omitted = excerpt.count > excerptLimit ? " (\(excerpt.count - excerptLimit) earlier lines left out)" : ""
+            log("Previous session's log (\(previous)) from that step on\(omitted):")
+            lock.lock()
+            let copied = excerpt.suffix(excerptLimit).map { "\(copiedPrefix)\($0)\n" }.joined()
+            try? handle?.write(contentsOf: Data(copied.utf8))
+            lock.unlock()
+            log("End of previous session's log")
         }
-        if let cause { log("Previous session's last record: \(cause)") }
-        interrupted?.cause = cause
+        if let cause = previousRecord?.cause {
+            log("Previous session's last record: \(cause)")
+        } else if interrupted != nil {
+            log(previousRecord?.underDebugger == true
+                ? "No crash or freeze was recorded. That session ran under the Xcode debugger: if it crashed, Xcode stopped it there and shows the reason in its debug console (a memory kill reads \"Terminated due to memory issue\")."
+                : "No crash or freeze was recorded: it was force quit, stopped from Xcode, or ended by visionOS for memory (see the free memory figures above).")
+        }
+        interrupted?.cause = previousRecord?.cause
+        interrupted?.underDebugger = previousRecord?.underDebugger
         startWatching()
         return interrupted
     }
@@ -194,19 +211,48 @@ enum Diagnostics {
         Double(clock()) / 1_000_000
     }
 
-    /// The last crash or freeze line in a session log, without its timestamp; a crash line gets the
+    /// How many of the previous session's lines the next session's log copies in.
+    private static let excerptLimit = 150
+    /// Marks lines copied from the session before, so they aren't read as this session's own.
+    private static let copiedPrefix = "  | "
+    private static let debuggerNote = "Xcode debugger attached: a crash stops the app in Xcode, where it looks frozen, and its reason shows in Xcode's debug console, not in this log"
+
+    /// A session log's lines from `start` on (all of them without `start`; the signal handler's
+    /// `CRASH:` lines have no timestamp and always stay), the last crash or freeze among them without
+    /// its timestamp, and whether that session ran under the Xcode debugger. A crash line gets the
     /// Swift error message printed just before it ("Fatal error: Index out of range") appended.
-    private static func lastCause(inLog url: URL) -> String? {
-        guard let text = try? String(contentsOf: url, encoding: .utf8) else { return nil }
-        let lines = text.split(separator: "\n")
+    /// Starting at `start` keeps a stall that came and went earlier from being blamed for the step that died.
+    private static func record(inLog url: URL, since start: Date?) -> (excerpt: ArraySlice<Substring>, cause: String?, underDebugger: Bool) {
+        guard let text = try? String(contentsOf: url, encoding: .utf8) else { return ([], nil, false) }
+        var lines = text.split(separator: "\n")[...]
+        if let start, let before = lines.lastIndex(where: { line in
+            line.split(separator: " ", maxSplits: 1).first.flatMap { timestampFormatter.date(from: String($0)) }.map { $0 < start } ?? false
+        }) {
+            lines = lines[(before + 1)...]
+        }
+        var cause: String?
         for index in lines.indices.reversed() {
             let line = lines[index]
-            guard let range = line.range(of: "CRASH: ") ?? line.range(of: "main thread not responding") else { continue }
-            let cause = String(line[range.lowerBound...])
+            guard !line.hasPrefix(copiedPrefix),
+                  let range = line.range(of: "CRASH: ") ?? line.range(of: "main thread not responding") else { continue }
+            let found = String(line[range.lowerBound...])
             let fatal = lines[..<index].suffix(5).last { $0.contains("Fatal error") }
-            return fatal.map { "\(cause) — \($0.trimmingCharacters(in: .whitespaces))" } ?? cause
+            cause = fatal.map { "\(found) — \($0.trimmingCharacters(in: .whitespaces))" } ?? found
+            break
         }
-        return nil
+        return (lines, cause, text.prefix { $0 != "\n" }.contains(debuggerNote))
+    }
+
+    /// True when a debugger (Xcode's) is attached to this process.
+    private static var debuggerAttached: Bool {
+        #if canImport(Darwin)
+        var info = kinfo_proc()
+        var size = MemoryLayout<kinfo_proc>.stride
+        var mib: [Int32] = [CTL_KERN, KERN_PROC, KERN_PROC_PID, getpid()]
+        return sysctl(&mib, u_int(mib.count), &info, &size, nil, 0) == 0 && (info.kp_proc.p_flag & P_TRACED) != 0
+        #else
+        false
+        #endif
     }
 
     #if canImport(Darwin)

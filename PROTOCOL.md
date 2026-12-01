@@ -20,6 +20,12 @@ visionOS app (consumer). Everything is plain HTTP + JSON on the local network.
 - Origin is the Revit **project base point**; level 0 sits at USD `y = 0`. "Pin at 1:1"
   therefore means "put this origin on my floor".
 - Colors are linear RGB (the add-in converts Revit's sRGB bytes).
+- **Geometry.** Drawn meshes are grouped by material, not by element: the add-in writes one
+  `mesh_<material>_<n>` prim per material per file, starting another once one reaches 100,000
+  triangles, and an element never spans two prims of the same material. Every point carries
+  `texCoord2f[] primvars:st` (vertex interpolation) whose u is the 0-based index of its element
+  within that file and whose v is 0; a consumer groups points by u to treat one element as a
+  whole. Keep separate meshes few: visionOS ends an app whose scene has too many (it did at 5,585).
 - **Voids.** A mesh prim whose name starts with `void_` (the add-in writes `void_e<elementId>_<n>`)
   with `visibility = "invisible"` and no material binding is not geometry to draw but empty
   space the design digs out of the real ground (a pool, a car ramp). The consumer treats

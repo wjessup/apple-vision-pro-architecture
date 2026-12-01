@@ -154,6 +154,63 @@ enum Footprint {
         return position + SIMD3(q.x * c + q.z * s, q.y, -q.x * s + q.z * c)
     }
 
+    /// One mesh part in model space with each vertex's Revit element index, which the add-in writes as
+    /// `primvars:st` u (RealityKit's `textureCoordinates.x`) because one mesh holds many elements.
+    struct ElementMesh {
+        var positions: [SIMD3<Float>]
+        var indices: [UInt32]
+        var elements: [Float]
+    }
+
+    /// The element of the triangle nearest `point`; nil when no part carries element indices.
+    static func element(nearest point: SIMD3<Float>, in meshes: [ElementMesh]) -> Int? {
+        var best: (element: Int, distance: Float)?
+        for mesh in meshes where mesh.elements.count == mesh.positions.count {
+            for t in stride(from: 0, to: mesh.indices.count - 2, by: 3) {
+                let i = Int(mesh.indices[t])
+                let d = distanceSquared(point, toTriangle: mesh.positions[i], mesh.positions[Int(mesh.indices[t + 1])],
+                                        mesh.positions[Int(mesh.indices[t + 2])])
+                if d < best?.distance ?? .infinity {
+                    best = (Int(mesh.elements[i].rounded()), d)
+                }
+            }
+        }
+        return best?.element
+    }
+
+    /// Every vertex of `element` across the meshes.
+    static func points(ofElement element: Int, in meshes: [ElementMesh]) -> [SIMD3<Float>] {
+        meshes.flatMap { mesh in
+            zip(mesh.positions, mesh.elements).compactMap { Int($1.rounded()) == element ? $0 : nil }
+        }
+    }
+
+    /// Squared distance from `p` to triangle `abc` (closest-point regions, Ericson's Real-Time Collision Detection 5.1.5).
+    static func distanceSquared(_ p: SIMD3<Float>, toTriangle a: SIMD3<Float>, _ b: SIMD3<Float>, _ c: SIMD3<Float>) -> Float {
+        func dot(_ u: SIMD3<Float>, _ v: SIMD3<Float>) -> Float { (u * v).sum() }
+        func squared(_ q: SIMD3<Float>) -> Float { dot(p - q, p - q) }
+        let ab = b - a, ac = c - a, ap = p - a
+        let d1 = dot(ab, ap), d2 = dot(ac, ap)
+        if d1 <= 0 && d2 <= 0 { return squared(a) }
+        let bp = p - b
+        let d3 = dot(ab, bp), d4 = dot(ac, bp)
+        if d3 >= 0 && d4 <= d3 { return squared(b) }
+        let vc = d1 * d4 - d3 * d2
+        if vc <= 0 && d1 >= 0 && d3 <= 0 { return squared(a + ab * (d1 / (d1 - d3))) }
+        let cp = p - c
+        let d5 = dot(ab, cp), d6 = dot(ac, cp)
+        if d6 >= 0 && d5 <= d6 { return squared(c) }
+        let vb = d5 * d2 - d1 * d6
+        if vb <= 0 && d2 >= 0 && d6 <= 0 { return squared(a + ac * (d2 / (d2 - d6))) }
+        let va = d3 * d6 - d5 * d4
+        if va <= 0 && (d4 - d3) >= 0 && (d5 - d6) >= 0 {
+            return squared(b + (c - b) * ((d4 - d3) / ((d4 - d3) + (d5 - d6))))
+        }
+        let denominator = va + vb + vc
+        guard denominator != 0 else { return min(squared(a), squared(b), squared(c)) }
+        return squared(a + ab * (vb / denominator) + ac * (vc / denominator))
+    }
+
     /// A model volume (pool, car ramp) inside which scanned real surfaces must not occlude.
     /// Nested so it doesn't shadow `Swift.Void` across the module.
     struct Void {

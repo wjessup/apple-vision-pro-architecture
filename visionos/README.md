@@ -54,6 +54,10 @@ headsets). The *Group Activities* capability (`com.apple.developer.group-session
    If the app quit while opening a model, the next launch says which level and step it was on
    and with how much free memory, and doesn't reopen that model by itself. A level that wouldn't
    fit in free memory (roughly 3× its file size plus 200 MB) isn't loaded; the page says so.
+   Nor is a level that would take the model past 4,000 separate meshes: visionOS ends an app
+   whose scene holds too many (it did at 5,585), so the load stops with a message naming the
+   level instead. The current add-in combines each level into a few meshes per material; a
+   project pushed with an older add-in needs pushing again.
    *Connection → Diagnostics* lists each session's step log and any crash reports visionOS
    delivers; they're sent to the server's `data/_diagnostics/<headset name>/` folder whenever the
    headset connects (read them at `http://<pc-ip>:8787/diagnostics`), and each log has a Share
@@ -138,7 +142,9 @@ headsets). The *Group Activities* capability (`com.apple.developer.group-session
    Voids can also be marked from the headset at 1:1 with the *Void* icon in the tools panel. It
    has two modes, chosen with the two icons that appear next to it: *surface* — look at any piece
    of the model (a pool shell, a ramp slab) and pinch; its outline seen from above becomes a hole
-   in the scan, exactly as if it had been marked *Toggle Void* in Revit; *polygon* — pinch three
+   in the scan, exactly as if it had been marked *Toggle Void* in Revit (the element is found from
+   the triangle nearest the pinch, so projects pushed before the add-in combined meshes need a
+   re-push for this); *polygon* — pinch three
    or more spots on the model to trace the outline yourself, then press the checkmark (switching
    modes or turning the tool off drops an unfinished polygon). Voids you make here are drawn as a
    blue outline at 1:1, saved per project, and move with the model; look at the outline and pinch

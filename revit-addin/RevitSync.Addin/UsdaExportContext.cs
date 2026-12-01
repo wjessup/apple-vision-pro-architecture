@@ -121,13 +121,17 @@ namespace RevitSync
         public void OnElementEnd(ElementId elementId)
         {
             if (_elementMeshes == null) return;
-            foreach (var pair in _elementMeshes)
+            if (_currentIsVoid)
             {
-                if (pair.Value.FaceCount == 0) continue;
-                if (_currentIsVoid)
-                    _current.WriteVoidMesh($"void_e{elementId.Value()}_{_current.MeshCount}", pair.Value);
-                else
-                    _current.WriteMesh($"e{elementId.Value()}_{_current.MeshCount}", pair.Value, pair.Key);
+                foreach (var mesh in _elementMeshes.Values)
+                {
+                    if (mesh.FaceCount > 0)
+                        _current.WriteVoidMesh($"void_e{elementId.Value()}_{_current.MeshCount}", mesh);
+                }
+            }
+            else
+            {
+                _current.AddElement(_elementMeshes);
             }
             _elementMeshes = null;
         }
@@ -298,6 +302,9 @@ namespace RevitSync
         public readonly List<XYZ> Points = new List<XYZ>();
         public readonly List<XYZ> PointNormals = new List<XYZ>();
         public readonly List<int> Indices = new List<int>();
+        /// Per point, the index within its partition of the element it came from; empty for an
+        /// element's own buffer and for voids.
+        public readonly List<int> Elements = new List<int>();
         public int FaceCount;
 
         public void AddFace(int a, int b, int c)
@@ -307,10 +314,26 @@ namespace RevitSync
             Indices.Add(c);
             FaceCount++;
         }
+
+        /// Appends one element's buffer, tagging each of its points with `element`.
+        public void Append(MeshBuffer element, int elementIndex)
+        {
+            var baseIndex = Points.Count;
+            Points.AddRange(element.Points);
+            PointNormals.AddRange(element.PointNormals);
+            foreach (var i in element.Indices) Indices.Add(baseIndex + i);
+            for (var i = 0; i < element.Points.Count; i++) Elements.Add(elementIndex);
+            FaceCount += element.FaceCount;
+        }
     }
 
+    /// One partition's .usda. Elements are combined into one mesh per material (split every
+    /// `MaxMergedTriangles`), because visionOS ends an app whose scene has too many separate meshes;
+    /// `primvars:st` u carries each point's element index so the headset can still pick one element.
     public class PartitionWriter
     {
+        public const int MaxMergedTriangles = 100_000;
+
         public readonly string Id;
         public readonly string Name;
         public readonly string Path;
@@ -318,6 +341,8 @@ namespace RevitSync
 
         private readonly StreamWriter _writer;
         private readonly Dictionary<string, MaterialInfo> _usedMaterials = new Dictionary<string, MaterialInfo>();
+        private readonly Dictionary<string, MeshBuffer> _merged = new Dictionary<string, MeshBuffer>();
+        private int _elementCount;
         private static readonly CultureInfo Inv = CultureInfo.InvariantCulture;
 
         public PartitionWriter(string id, string name, string path)
@@ -339,17 +364,41 @@ namespace RevitSync
             _writer.WriteLine("{");
         }
 
-        public void WriteMesh(string name, MeshBuffer mesh, MaterialInfo material)
+        /// Adds one element's per-material meshes to the partition's combined meshes. An element
+        /// never spans two meshes of one material: a mesh is written once it reaches the cap.
+        public void AddElement(Dictionary<MaterialInfo, MeshBuffer> meshes)
         {
+            var elementIndex = _elementCount++;
+            foreach (var pair in meshes)
+            {
+                if (pair.Value.FaceCount == 0) continue;
+                var material = pair.Key;
+                _usedMaterials[material.PrimName] = material;
+                if (!_merged.TryGetValue(material.PrimName, out var buffer))
+                {
+                    buffer = new MeshBuffer();
+                    _merged[material.PrimName] = buffer;
+                }
+                buffer.Append(pair.Value, elementIndex);
+                if (buffer.FaceCount >= MaxMergedTriangles)
+                {
+                    WriteMesh(material.PrimName, buffer);
+                    _merged.Remove(material.PrimName);
+                }
+            }
+        }
+
+        private void WriteMesh(string materialPrim, MeshBuffer mesh)
+        {
+            var name = $"mesh_{materialPrim}_{MeshCount}";
             MeshCount++;
-            _usedMaterials[material.PrimName] = material;
 
             var w = _writer;
             w.WriteLine($"    def Mesh \"{name}\" (");
             w.WriteLine("        prepend apiSchemas = [\"MaterialBindingAPI\"]");
             w.WriteLine("    )");
             w.WriteLine("    {");
-            w.WriteLine($"        rel material:binding = </Model/Materials/{material.PrimName}>");
+            w.WriteLine($"        rel material:binding = </Model/Materials/{materialPrim}>");
             WriteGeometry(mesh);
         }
 
@@ -389,6 +438,21 @@ namespace RevitSync
             w.WriteLine("] (");
             w.WriteLine("            interpolation = \"vertex\"");
             w.WriteLine("        )");
+
+            if (mesh.Elements.Count > 0)
+            {
+                w.Write("        texCoord2f[] primvars:st = [");
+                for (var i = 0; i < mesh.Elements.Count; i++)
+                {
+                    if (i > 0) w.Write(", ");
+                    w.Write('(');
+                    w.Write(mesh.Elements[i].ToString(Inv));
+                    w.Write(", 0)");
+                }
+                w.WriteLine("] (");
+                w.WriteLine("            interpolation = \"vertex\"");
+                w.WriteLine("        )");
+            }
             w.WriteLine("    }");
         }
 
@@ -410,6 +474,8 @@ namespace RevitSync
 
         public void Close()
         {
+            foreach (var pair in _merged) WriteMesh(pair.Key, pair.Value);
+            _merged.Clear();
             var w = _writer;
             w.WriteLine("    def Scope \"Materials\"");
             w.WriteLine("    {");
